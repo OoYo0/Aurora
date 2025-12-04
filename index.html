@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Perfect Dense Aurora & No-Ghost Eraser + Auto Color</title>
+    <style>
+        :root { --bg-color: #020205; --panel-bg: rgba(15, 15, 20, 0.9); --accent: #00ffcc; }
+        body, html { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background-color: var(--bg-color); font-family: 'Segoe UI', sans-serif; }
+        
+        /* 캔버스 배치 설정 */
+        .canvas-container { position: relative; width: 100%; height: 100%; }
+        canvas { display: block; position: absolute; top: 0; left: 0; }
+        
+        /* 메인 그림 캔버스 */
+        #canvas { z-index: 1; }
+        
+        /* UI(커서) 캔버스: 클릭 이벤트를 무시하고 아래로 통과시킴 */
+        #uiCanvas { z-index: 2; pointer-events: none; }
+
+        /* 커서 설정 */
+        body { cursor: crosshair; }
+        body.eraser-active { cursor: none; }
+
+        /* UI 패널 */
+        #controls {
+            position: absolute; top: 20px; left: 20px; width: 280px; padding: 25px;
+            background-color: var(--panel-bg); border-radius: 16px; border: 1px solid rgba(255,255,255,0.1);
+            user-select: none; backdrop-filter: blur(10px); z-index: 100;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.6);
+        }
+
+        h2 { margin: 0 0 20px 0; color: #fff; font-size: 1.1rem; text-align: center; letter-spacing: 2px; opacity: 0.9; }
+
+        /* 스타일 버튼 */
+        .style-group { display: flex; gap: 8px; margin-bottom: 20px; }
+        .style-btn {
+            flex: 1; padding: 12px; border: 1px solid rgba(255,255,255,0.1); cursor: pointer; font-weight: bold; border-radius: 8px;
+            background: rgba(255,255,255,0.05); color: #888; transition: all 0.3s;
+        }
+        .style-btn.active { color: #fff; border-color: transparent; transform: translateY(-2px); }
+        #btnNakhwa.active { background: linear-gradient(135deg, #ff5500, #ff8800); box-shadow: 0 4px 15px rgba(255, 85, 0, 0.4); }
+        #btnAurora.active { background: linear-gradient(135deg, #00ffcc, #aa00ff); box-shadow: 0 4px 15px rgba(170, 0, 255, 0.4); }
+
+        /* 도구 버튼 */
+        .tool-group { display: flex; gap: 8px; margin-bottom: 20px; background: rgba(255,255,255,0.05); padding: 5px; border-radius: 10px; }
+        .tool-btn {
+            flex: 1; padding: 8px; border: none; cursor: pointer; border-radius: 6px; font-size: 0.85rem; color: #aaa; background: transparent; transition: 0.2s;
+        }
+        .tool-btn:hover { color: #fff; }
+        .tool-btn.active { background: rgba(255,255,255,0.2); color: #fff; font-weight: bold; }
+
+        .control-group { margin-bottom: 15px; }
+        label { display: flex; justify-content: space-between; color: #ccc; font-size: 0.8rem; margin-bottom: 8px; }
+        input[type="range"] { width: 100%; cursor: pointer; accent-color: #fff; height: 4px; border-radius: 2px; }
+        input[type="color"] { width: 100%; height: 35px; border: none; background: none; cursor: pointer; border-radius: 4px; }
+        
+        /* 버튼 스타일 */
+        .action-btn { width: 100%; padding: 12px; margin-bottom: 10px; background: rgba(255,255,255,0.1); color: #fff; border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; cursor: pointer; font-weight: bold; transition: 0.2s; }
+        .action-btn:hover { background: rgba(255,255,255,0.2); }
+        
+        /* 오토 컬러 활성화 상태 */
+        #btnAutoColor.active { background: linear-gradient(90deg, #ff0000, #ffff00, #00ff00, #00ffff, #0000ff, #ff00ff); color: #000; text-shadow: 0 0 2px rgba(255,255,255,0.8); animation: rainbowBorder 2s linear infinite; }
+        
+        @keyframes rainbowBorder {
+            0% { box-shadow: 0 0 5px #ff0000; }
+            50% { box-shadow: 0 0 10px #00ffff; }
+            100% { box-shadow: 0 0 5px #ff0000; }
+        }
+
+        #auroraOptions, #nakhwaOptions { display: none; animation: fadeIn 0.3s; }
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+    </style>
+</head>
+<body class="nakhwa-active">
+
+    <div id="controls">
+        <h2>ART CANVAS</h2>
+        
+        <div class="style-group">
+            <button class="style-btn active" id="btnNakhwa" onclick="setStyle('nakhwa')">🔥 낙화</button>
+            <button class="style-btn" id="btnAurora" onclick="setStyle('aurora')">🌌 오로라</button>
+        </div>
+
+        <div class="tool-group">
+            <button class="tool-btn active" id="btnDraw" onclick="setTool('draw')">🖌️ 그리기</button>
+            <button class="tool-btn" id="btnEraser" onclick="setTool('eraser')">🧽 지우개</button>
+        </div>
+
+        <div class="control-group">
+            <label>Base Color (색상)</label>
+            <input type="color" id="mainColor" value="#ff5500">
+        </div>
+        
+        <button id="btnAutoColor" class="action-btn" onclick="toggleAutoColor()">🌈 Auto Color: OFF</button>
+
+        <div class="control-group">
+            <label>Amount / Height (양/높이)</label>
+            <input type="range" id="amount" min="10" max="150" value="80">
+        </div>
+
+        <div id="auroraOptions">
+            <div class="control-group">
+                <label>Flow Speed (흐름 속도)</label>
+                <input type="range" id="waveSpeed" min="0" max="5" step="0.1" value="1.0">
+            </div>
+        </div>
+
+        <div id="nakhwaOptions" style="display:block;">
+             <div class="control-group">
+                <label>Wind (바람)</label>
+                <input type="range" id="wind" min="-3" max="3" step="0.1" value="0">
+            </div>
+        </div>
+        
+        <div id="eraserOptions" style="display:none;">
+             <div class="control-group">
+                <label style="color: #ff8888;">Eraser Size (지우개 크기)</label>
+                <input type="range" id="eraserSize" min="10" max="150" value="50" style="accent-color: #ff5555;">
+            </div>
+        </div>
+
+        <button id="btnClear" class="action-btn">Clear Canvas</button>
+    </div>
+
+    <div class="canvas-container">
+        <canvas id="canvas"></canvas>     <canvas id="uiCanvas"></canvas>   </div>
+
+    <script>
+        // 메인 그림 캔버스
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d', { alpha: false });
+
+        // UI(커서) 캔버스
+        const uiCanvas = document.getElementById('uiCanvas');
+        const uiCtx = uiCanvas.getContext('2d', { alpha: true });
+
+        const presets = {
+            nakhwa: { color: '#ff5500', fade: 'rgba(0, 0, 0, 0.15)', composite: 'lighter' },
+            aurora: { color: '#00ffcc', fade: 'rgba(0, 0, 0, 0.25)', composite: 'lighter' }
+        };
+
+        let time = 0;
+        const state = {
+            style: 'nakhwa', tool: 'draw', ropes: [], currentRope: null, particles: [],
+            isMouseDown: false, mouseX: 0, mouseY: 0,
+            rgb: {r: 255, g: 85, b: 0}, secondaryRgb: {r: 160, g: 32, b: 240},
+            amount: 80, wind: 0, waveSpeed: 1.0, eraserSize: 50,
+            settings: { ...presets.nakhwa },
+            autoColor: false, hue: 0 // 자동 색상 관련 상태 추가
+        };
+
+        function resize() { 
+            canvas.width = window.innerWidth; 
+            canvas.height = window.innerHeight; 
+            uiCanvas.width = window.innerWidth; 
+            uiCanvas.height = window.innerHeight; 
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        function hexToRgb(hex) {
+            const r = parseInt(hex.slice(1, 3), 16), g = parseInt(hex.slice(3, 5), 16), b = parseInt(hex.slice(5, 7), 16);
+            return { r, g, b };
+        }
+
+        // HSL -> Hex 변환 함수 (무지개 효과용)
+        function hslToHex(h, s, l) {
+            l /= 100;
+            const a = s * Math.min(l, 1 - l) / 100;
+            const f = n => {
+                const k = (n + h / 30) % 12;
+                const color = l - a * Math.max(Math.min(k - 3, 9 - k, 1), -1);
+                return Math.round(255 * color).toString(16).padStart(2, '0');
+            };
+            return `#${f(0)}${f(8)}${f(4)}`;
+        }
+
+        function updateColors() {
+            const hex = document.getElementById('mainColor').value;
+            state.rgb = hexToRgb(hex);
+            state.secondaryRgb = {
+                r: (state.rgb.b + 100) % 255, g: (state.rgb.r * 0.5), b: (state.rgb.g + 150) % 255
+            };
+            document.documentElement.style.setProperty('--accent', hex);
+        }
+
+        // 자동 색상 토글 함수
+        window.toggleAutoColor = () => {
+            state.autoColor = !state.autoColor;
+            const btn = document.getElementById('btnAutoColor');
+            if(state.autoColor) {
+                btn.classList.add('active');
+                btn.textContent = "🌈 Auto Color: ON";
+            } else {
+                btn.classList.remove('active');
+                btn.textContent = "🌈 Auto Color: OFF";
+            }
+        }
+
+        window.setStyle = (style) => {
+            state.style = style; state.settings = { ...presets[style] };
+            document.body.className = style + '-active';
+            document.getElementById('btnNakhwa').classList.toggle('active', style === 'nakhwa');
+            document.getElementById('btnAurora').classList.toggle('active', style === 'aurora');
+            const nCtrl = document.getElementById('nakhwaOptions');
+            const aCtrl = document.getElementById('auroraOptions');
+            if(style === 'nakhwa') {
+                document.getElementById('mainColor').value = presets.nakhwa.color;
+                nCtrl.style.display = 'block'; aCtrl.style.display = 'none';
+            } else {
+                document.getElementById('mainColor').value = presets.aurora.color;
+                state.particles = [];
+                nCtrl.style.display = 'none'; aCtrl.style.display = 'block';
+            }
+            // 스타일 변경 시 Auto Color가 켜져있으면 잠시 멈추거나, 현재 색상 유지 등 선택 가능하지만
+            // 여기서는 심플하게 색상만 업데이트
+            updateColors();
+        }
+
+        window.setTool = (tool) => {
+            state.tool = tool;
+            document.getElementById('btnDraw').classList.toggle('active', tool === 'draw');
+            document.getElementById('btnEraser').classList.toggle('active', tool === 'eraser');
+            const eCtrl = document.getElementById('eraserOptions');
+            if(tool === 'eraser') {
+                document.body.classList.add('eraser-active'); eCtrl.style.display = 'block';
+            } else {
+                document.body.classList.remove('eraser-active'); eCtrl.style.display = 'none';
+                uiCtx.clearRect(0, 0, uiCanvas.width, uiCanvas.height);
+            }
+        }
+
+        function getSmoothPath(points) {
+            if (points.length < 3) return points;
+            const smooth = [points[0]];
+            for (let i = 0; i < points.length - 1; i++) {
+                const p0 = points[i], p1 = points[i+1];
+                smooth.push({ x: 0.75*p0.x + 0.25*p1.x, y: 0.75*p0.y + 0.25*p1.y });
+                smooth.push({ x: 0.25*p0.x + 0.75*p1.x, y: 0.25*p0.y + 0.75*p1.y });
+            }
+            smooth.push(points[points.length - 1]);
+            return smooth;
+        }
+
+        function animate() {
+            time += state.waveSpeed * 0.02;
+
+            // ★ Auto Color 로직 ★
+            if(state.autoColor) {
+                state.hue = (state.hue + 1) % 360; // 색상 회전
+                // HSL to Hex 변환 후 인풋에 적용 (채도 100%, 명도 50%)
+                const newHex = hslToHex(state.hue, 100, 50);
+                document.getElementById('mainColor').value = newHex;
+                updateColors(); // 상태 업데이트
+            }
+            
+            // --- [1. 로직 업데이트] ---
+            if (state.tool === 'eraser' && state.isMouseDown) applyEraser();
+
+            // --- [2. 그림 캔버스 그리기 (잔상 유지)] ---
+            ctx.globalCompositeOperation = 'source-over';
+            ctx.fillStyle = state.settings.fade;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            ctx.globalCompositeOperation = state.settings.composite;
+            const allRopes = state.currentRope ? [...state.ropes, state.currentRope] : state.ropes;
+
+            if (state.style === 'nakhwa') renderNakhwa(allRopes);
+            else renderAurora(allRopes);
+
+            // --- [3. UI 캔버스 그리기 (매 프레임 완전 초기화 -> 잔상 없음)] ---
+            uiCtx.clearRect(0, 0, uiCanvas.width, uiCanvas.height); 
+            
+            if (state.tool === 'eraser') {
+                uiCtx.beginPath();
+                uiCtx.arc(state.mouseX, state.mouseY, state.eraserSize, 0, Math.PI*2);
+                uiCtx.strokeStyle = '#fff';
+                uiCtx.lineWidth = 2;
+                uiCtx.stroke();
+            }
+
+            requestAnimationFrame(animate);
+        }
+
+        function applyEraser() {
+            const radSq = state.eraserSize * state.eraserSize;
+            let newRopes = []; 
+
+            state.ropes.forEach(rope => {
+                let currentSegment = [];
+                for (let i = 0; i < rope.length; i++) {
+                    const p = rope[i];
+                    const dx = p.x - state.mouseX;
+                    const dy = p.y - state.mouseY;
+                    const isInside = (dx*dx + dy*dy < radSq);
+
+                    if (isInside) {
+                        if (currentSegment.length > 1) newRopes.push(currentSegment);
+                        currentSegment = []; 
+                    } else {
+                        currentSegment.push(p);
+                    }
+                }
+                if (currentSegment.length > 1) newRopes.push(currentSegment);
+            });
+            state.ropes = newRopes;
+        }
+
+        class Ember {
+            constructor(x, y) {
+                this.x = x; this.y = y; this.vx = (Math.random() - 0.5) * 1.5; this.vy = Math.random() * 2 + 1;
+                this.life = 1.0; this.decay = Math.random() * 0.01 + 0.005; this.color = state.rgb;
+            }
+            update() { this.x += this.vx + (state.wind - 1.0); this.y += this.vy + 0.1; this.life -= this.decay; }
+            draw(ctx) { ctx.fillStyle = `rgba(${this.color.r},${this.color.g},${this.color.b},${this.life})`; ctx.fillRect(this.x, this.y, 2, 3); }
+        }
+
+        function renderNakhwa(ropes) {
+            ctx.beginPath();
+            ropes.forEach(rope => {
+                if(rope.length < 2) return;
+                ctx.moveTo(rope[0].x, rope[0].y);
+                for(let i=1; i<rope.length; i++) ctx.lineTo(rope[i].x, rope[i].y);
+            });
+            ctx.strokeStyle = 'rgba(150, 50, 0, 0.08)'; ctx.lineWidth = 1; ctx.stroke();
+
+            ropes.forEach(rope => {
+                if(rope.length < 2) return;
+                for(let i=1; i<rope.length; i++) {
+                    if (Math.random() * 100 < state.amount / 2) {
+                        const p1 = rope[i-1], p2 = rope[i]; const t = Math.random();
+                        state.particles.push(new Ember(p1.x+(p2.x-p1.x)*t, p1.y+(p2.y-p1.y)*t));
+                    }
+                }
+            });
+            for (let i = state.particles.length - 1; i >= 0; i--) {
+                const p = state.particles[i]; p.update();
+                if (p.life <= 0) state.particles.splice(i, 1); else p.draw(ctx);
+            }
+        }
+
+        function renderAurora(ropesRaw) {
+            const baseHeight = state.amount * 4 + 100;
+            const r1 = state.rgb.r, g1 = state.rgb.g, b1 = state.rgb.b;
+            const r2 = state.secondaryRgb.r, g2 = state.secondaryRgb.g, b2 = state.secondaryRgb.b;
+
+            ropesRaw.forEach(ropeRaw => {
+                if(ropeRaw.length < 2) return;
+                const rope = getSmoothPath(ropeRaw);
+
+                for (let i = 0; i < rope.length - 1; i++) { 
+                    const p1 = rope[i];
+                    const p2 = rope[i+1];
+                    const dist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+                    const width = dist + 1; 
+
+                    const noise = Math.sin(p1.x * 0.005 + time) * 0.6 + Math.cos(p1.y * 0.005 - time * 0.7) * 0.4;
+                    const h = baseHeight + (noise * 80);
+
+                    const grad = ctx.createLinearGradient(p1.x, p1.y, p1.x, p1.y - h);
+                    grad.addColorStop(0, `rgba(${r1},${g1},${b1}, 0)`);
+                    grad.addColorStop(0.2, `rgba(${r1},${g1},${b1}, 0.05)`); 
+                    grad.addColorStop(0.6, `rgba(${r2},${g2},${b2}, 0.03)`);
+                    grad.addColorStop(1, `rgba(${r2},${g2},${b2}, 0)`);
+
+                    ctx.fillStyle = grad;
+                    ctx.fillRect(p1.x, p1.y - h, width, h);
+                }
+            });
+        }
+        
+        canvas.addEventListener('mousedown', e => { 
+            state.isMouseDown = true; state.mouseX = e.clientX; state.mouseY = e.clientY; 
+            if(state.tool === 'draw') state.currentRope = [{x: e.clientX, y: e.clientY}]; 
+        });
+        window.addEventListener('mousemove', e => {
+            state.mouseX = e.clientX; state.mouseY = e.clientY;
+            if(!state.isMouseDown) return;
+            if(state.tool === 'draw') {
+                const last = state.currentRope[state.currentRope.length-1];
+                if(Math.hypot(e.clientX-last.x, e.clientY-last.y) > 5) state.currentRope.push({x: e.clientX, y: e.clientY});
+            }
+        });
+        window.addEventListener('mouseup', () => {
+            if(state.tool === 'draw' && state.isMouseDown && state.currentRope && state.currentRope.length > 1) state.ropes.push(state.currentRope);
+            state.isMouseDown = false; state.currentRope = null;
+        });
+
+        document.getElementById('mainColor').addEventListener('input', updateColors);
+        document.getElementById('amount').addEventListener('input', e => state.amount = parseInt(e.target.value));
+        document.getElementById('wind').addEventListener('input', e => state.wind = parseFloat(e.target.value));
+        document.getElementById('waveSpeed').addEventListener('input', e => state.waveSpeed = parseFloat(e.target.value));
+        document.getElementById('eraserSize').addEventListener('input', e => state.eraserSize = parseInt(e.target.value));
+        document.getElementById('btnClear').addEventListener('click', () => { state.ropes = []; state.particles = []; });
+
+        updateColors();
+        setStyle('nakhwa');
+        animate();
+
+    </script>
+</body>
+</html>
